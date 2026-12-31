@@ -211,6 +211,29 @@ export async function searchAllSources(query: string): Promise<Track[]> {
   return combined;
 }
 
+async function fallbackToGateway(track: Track): Promise<string | null> {
+  try {
+    const query = `${track.title} ${track.artist}`.trim();
+    const candidates = await searchGatewayMusic(query);
+    if (candidates.length === 0) return null;
+
+    const wantedTitle = track.title.toLowerCase();
+    const exact =
+      candidates.find((c) => c.title.toLowerCase() === wantedTitle) ||
+      candidates[0];
+
+    if (exact.streamUrl) return exact.streamUrl;
+
+    const rawId = exact.id.replace(/^gw:/, '');
+    const json = await gatewayGet(`/songs/${encodeURIComponent(rawId)}`);
+    const data = json?.data;
+    const song = Array.isArray(data) ? data[0] : data;
+    return pickDownloadUrl(song?.downloadUrl) || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveStreamUrl(track: Track): Promise<string> {
   const isGlobal =
     track.sourceModuleId === GLOBAL_RESOLVER_MODULE_ID ||
@@ -218,15 +241,25 @@ export async function resolveStreamUrl(track: Track): Promise<string> {
   const rawId = track.id.replace(/^(gw:|gl:)/, '');
 
   if (isGlobal) {
-    const json = await fetchJsonWithTimeout(
-      `${GLOBAL_RESOLVER_BASE}/global/track/?id=${encodeURIComponent(rawId)}&qualities=${encodeURIComponent(GLOBAL_QUALITIES)}`,
-      15000
-    );
-    const url = json?.streamUrl;
-    if (typeof url === 'string' && /^https:\/\//i.test(url)) {
-      return url;
+    try {
+      const json = await fetchJsonWithTimeout(
+        `${GLOBAL_RESOLVER_BASE}/global/track/?id=${encodeURIComponent(rawId)}&qualities=${encodeURIComponent(GLOBAL_QUALITIES)}`,
+        15000
+      );
+      const url = json?.streamUrl;
+      if (typeof url === 'string' && /^https:\/\//i.test(url)) {
+        return url;
+      }
+    } catch {
+      // Fall through to Gateway fallback below
     }
-    throw new Error('No playable stream returned by Global Resolver.');
+
+    const fallbackUrl = await fallbackToGateway(track);
+    if (fallbackUrl) return fallbackUrl;
+
+    throw new Error(
+      'No playable stream returned by Global Resolver or Gateway fallback.'
+    );
   }
 
   const json = await gatewayGet(`/songs/${encodeURIComponent(rawId)}`);
