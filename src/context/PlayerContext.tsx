@@ -5,15 +5,19 @@ import React, {
   useEffect,
   useState,
 } from 'react';
+import { Platform } from 'react-native';
 import {
   setAudioModeAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
+import * as FileSystem from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ConnectorCatalogue,
   ConnectorModule,
+  DownloadedTrack,
+  Playlist,
   RepeatMode,
   Track,
 } from '../types/zero';
@@ -28,6 +32,8 @@ const STORAGE_KEYS = {
   activeModuleId: '@zero/activeModuleId',
   likedIds: '@zero/likedIds',
   recentTracks: '@zero/recentTracks',
+  playlists: '@zero/playlists',
+  downloads: '@zero/downloads',
 };
 
 interface PlayerContextValue {
@@ -43,12 +49,26 @@ interface PlayerContextValue {
   // Library & queue
   queue: Track[];
   recentTracks: Track[];
+  playlists: Playlist[];
+  downloads: DownloadedTrack[];
+  downloadingIds: string[];
   currentTrack: Track | null;
   likedIds: string[];
   toggleLike: (trackId: string) => void;
   playTrack: (track: Track, nextQueue?: Track[]) => Promise<void>;
   addTrackToQueue: (track: Track) => void;
   clearQueue: () => void;
+  clearRecentTracks: () => void;
+
+  // Playlists
+  createPlaylist: (name: string) => Playlist;
+  deletePlaylist: (playlistId: string) => void;
+  addTrackToPlaylist: (playlistId: string, track: Track) => void;
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
+
+  // Downloads
+  downloadTrack: (track: Track) => Promise<void>;
+  removeDownload: (trackId: string) => Promise<void>;
 
   // Playback controls
   isPlaying: boolean;
@@ -68,6 +88,10 @@ interface PlayerContextValue {
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
+function sanitizeFilename(name: string): string {
+  return name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+}
+
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const player = useAudioPlayer(null);
   const status = useAudioPlayerStatus(player);
@@ -80,6 +104,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const [queue, setQueue] = useState<Track[]>([]);
   const [recentTracks, setRecentTracks] = useState<Track[]>([]);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [downloads, setDownloads] = useState<DownloadedTrack[]>([]);
+  const [downloadingIds, setDownloadingIds] = useState<string[]>([]);
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [likedIds, setLikedIds] = useState<string[]>([]);
 
@@ -136,11 +163,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // Ignore on web or unsupported environments
       }
 
-      const [savedRepo, savedMod, savedLikes, savedRecents] = await Promise.all([
+      const [
+        savedRepo,
+        savedMod,
+        savedLikes,
+        savedRecents,
+        savedPlaylists,
+        savedDownloads,
+      ] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEYS.repoUrl),
         AsyncStorage.getItem(STORAGE_KEYS.activeModuleId),
         AsyncStorage.getItem(STORAGE_KEYS.likedIds),
         AsyncStorage.getItem(STORAGE_KEYS.recentTracks),
+        AsyncStorage.getItem(STORAGE_KEYS.playlists),
+        AsyncStorage.getItem(STORAGE_KEYS.downloads),
       ]);
 
       if (!mounted) return;
@@ -156,6 +192,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         try {
           const parsed = JSON.parse(savedRecents);
           if (Array.isArray(parsed)) setRecentTracks(parsed);
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+      if (savedPlaylists) {
+        try {
+          const parsed = JSON.parse(savedPlaylists);
+          if (Array.isArray(parsed)) setPlaylists(parsed);
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+      if (savedDownloads) {
+        try {
+          const parsed = JSON.parse(savedDownloads);
+          if (Array.isArray(parsed)) setDownloads(parsed);
         } catch {
           // ignore invalid JSON
         }
@@ -186,15 +238,152 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const clearRecentTracks = useCallback(() => {
+    setRecentTracks([]);
+    AsyncStorage.removeItem(STORAGE_KEYS.recentTracks).catch(() => {});
+  }, []);
+
+  const createPlaylist = useCallback((name: string): Playlist => {
+    const clean = name.trim() || 'Untitled Playlist';
+    const created: Playlist = {
+      id: `pl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: clean,
+      tracks: [],
+      createdAt: new Date().toISOString(),
+    };
+    setPlaylists((prev) => {
+      const next = [created, ...prev];
+      AsyncStorage.setItem(STORAGE_KEYS.playlists, JSON.stringify(next)).catch(
+        () => {}
+      );
+      return next;
+    });
+    return created;
+  }, []);
+
+  const deletePlaylist = useCallback((playlistId: string) => {
+    setPlaylists((prev) => {
+      const next = prev.filter((p) => p.id !== playlistId);
+      AsyncStorage.setItem(STORAGE_KEYS.playlists, JSON.stringify(next)).catch(
+        () => {}
+      );
+      return next;
+    });
+  }, []);
+
+  const addTrackToPlaylist = useCallback((playlistId: string, track: Track) => {
+    setPlaylists((prev) => {
+      const next = prev.map((p) => {
+        if (p.id !== playlistId) return p;
+        if (p.tracks.some((t) => t.id === track.id)) return p;
+        return { ...p, tracks: [...p.tracks, track] };
+      });
+      AsyncStorage.setItem(STORAGE_KEYS.playlists, JSON.stringify(next)).catch(
+        () => {}
+      );
+      return next;
+    });
+  }, []);
+
+  const removeTrackFromPlaylist = useCallback(
+    (playlistId: string, trackId: string) => {
+      setPlaylists((prev) => {
+        const next = prev.map((p) => {
+          if (p.id !== playlistId) return p;
+          return { ...p, tracks: p.tracks.filter((t) => t.id !== trackId) };
+        });
+        AsyncStorage.setItem(STORAGE_KEYS.playlists, JSON.stringify(next)).catch(
+          () => {}
+        );
+        return next;
+      });
+    },
+    []
+  );
+
+  const downloadTrack = useCallback(
+    async (track: Track) => {
+      if (downloadingIds.includes(track.id)) return;
+      if (downloads.some((d) => d.id === track.id)) return;
+
+      setPlaybackError(null);
+      setDownloadingIds((prev) => [...prev, track.id]);
+      try {
+        let streamUrl = track.streamUrl;
+        if (!streamUrl) {
+          streamUrl = await resolveStreamUrl(track);
+        }
+
+        if (Platform.OS === 'web') {
+          const link = document.createElement('a');
+          link.href = streamUrl;
+          link.download = `${sanitizeFilename(track.title)}.mp4`;
+          link.target = '_blank';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          return;
+        }
+
+        const dir = `${(FileSystem as any).documentDirectory}zero-downloads/`;
+        await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+        const destUri = `${dir}${sanitizeFilename(track.id)}.mp4`;
+        const result = await FileSystem.downloadAsync(streamUrl, destUri);
+
+        const saved: DownloadedTrack = {
+          ...track,
+          streamUrl,
+          localUri: result.uri,
+          downloadedAt: new Date().toISOString(),
+        };
+        setDownloads((prev) => {
+          const next = [saved, ...prev.filter((d) => d.id !== track.id)];
+          AsyncStorage.setItem(
+            STORAGE_KEYS.downloads,
+            JSON.stringify(next)
+          ).catch(() => {});
+          return next;
+        });
+      } catch (err) {
+        setPlaybackError(
+          err instanceof Error ? err.message : 'Unable to download track.'
+        );
+      } finally {
+        setDownloadingIds((prev) => prev.filter((id) => id !== track.id));
+      }
+    },
+    [downloadingIds, downloads]
+  );
+
+  const removeDownload = useCallback(async (trackId: string) => {
+    setDownloads((prev) => {
+      const target = prev.find((d) => d.id === trackId);
+      if (target && Platform.OS !== 'web') {
+        FileSystem.deleteAsync(target.localUri, { idempotent: true }).catch(
+          () => {}
+        );
+      }
+      const next = prev.filter((d) => d.id !== trackId);
+      AsyncStorage.setItem(STORAGE_KEYS.downloads, JSON.stringify(next)).catch(
+        () => {}
+      );
+      return next;
+    });
+  }, []);
+
   const playTrack = useCallback(
     async (track: Track, nextQueue?: Track[]) => {
       setPlaybackError(null);
       setCurrentTrack(track);
       setRecentTracks((prev) => {
-        const next = [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 12);
-        AsyncStorage.setItem(STORAGE_KEYS.recentTracks, JSON.stringify(next)).catch(
-          () => {}
+        const next = [track, ...prev.filter((t) => t.id !== track.id)].slice(
+          0,
+          12
         );
+        AsyncStorage.setItem(
+          STORAGE_KEYS.recentTracks,
+          JSON.stringify(next)
+        ).catch(() => {});
         return next;
       });
       if (nextQueue) {
@@ -205,7 +394,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      let streamUrl = track.streamUrl;
+      // Prefer offline downloaded file if available
+      const offline = downloads.find((d) => d.id === track.id);
+      let streamUrl = offline?.localUri || track.streamUrl;
+
       if (!streamUrl) {
         try {
           streamUrl = await resolveStreamUrl(track);
@@ -238,11 +430,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [player]
+    [downloads, player]
   );
 
   const togglePlayPause = useCallback(async () => {
-    if (!currentTrack?.streamUrl) return;
+    if (!currentTrack) return;
     try {
       if (isPlaying) {
         player.pause();
@@ -327,12 +519,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         selectModule,
         queue,
         recentTracks,
+        playlists,
+        downloads,
+        downloadingIds,
         currentTrack,
         likedIds,
         toggleLike,
         playTrack,
         addTrackToQueue,
         clearQueue,
+        clearRecentTracks,
+        createPlaylist,
+        deletePlaylist,
+        addTrackToPlaylist,
+        removeTrackFromPlaylist,
+        downloadTrack,
+        removeDownload,
         isPlaying,
         isBuffering,
         positionMs,

@@ -32,12 +32,19 @@ function ZeroShell() {
     selectModule,
     queue,
     recentTracks,
+    playlists,
+    downloads,
     currentTrack,
     likedIds,
     isPlaying,
     togglePlayPause,
     playTrack,
     clearQueue,
+    clearRecentTracks,
+    createPlaylist,
+    deletePlaylist,
+    removeTrackFromPlaylist,
+    removeDownload,
   } = usePlayer();
 
   const [tab, setTab] = useState<TabId>('home');
@@ -48,6 +55,8 @@ function ZeroShell() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [expandedPlaylistId, setExpandedPlaylistId] = useState<string | null>(null);
 
   const handleLoadRepo = () => {
     loadCatalogue(urlInput);
@@ -153,6 +162,11 @@ function ZeroShell() {
       {/* Recently Played Horizontal Strip */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Recently Played</Text>
+        {recentTracks.length > 0 && (
+          <Pressable onPress={clearRecentTracks}>
+            <Text style={styles.sectionAction}>Clear</Text>
+          </Pressable>
+        )}
       </View>
 
       {recentTracks.length === 0 ? (
@@ -389,28 +403,234 @@ function ZeroShell() {
     </ScrollView>
   );
 
+  const handleCreatePlaylist = () => {
+    const name = newPlaylistName.trim();
+    if (!name) return;
+    const created = createPlaylist(name);
+    setNewPlaylistName('');
+    setExpandedPlaylistId(created.id);
+  };
+
   const renderLibrary = () => (
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <Text style={styles.pageTitle}>Library</Text>
       <View style={styles.statGrid}>
         <View style={styles.statCard}>
           <Text style={styles.statValue}>{likedIds.length}</Text>
-          <Text style={styles.statLabel}>Liked Tracks</Text>
+          <Text style={styles.statLabel}>Liked</Text>
         </View>
         <View style={styles.statCard}>
-          <Text style={styles.statValue}>{queue.length}</Text>
-          <Text style={styles.statLabel}>In Queue</Text>
+          <Text style={styles.statValue}>{downloads.length}</Text>
+          <Text style={styles.statLabel}>Downloads</Text>
+        </View>
+        <View style={styles.statCard}>
+          <Text style={styles.statValue}>{playlists.length}</Text>
+          <Text style={styles.statLabel}>Playlists</Text>
         </View>
       </View>
 
-      <View style={styles.emptyCard}>
-        <Ionicons name="heart-outline" size={32} color={theme.textSubtle} />
-        <Text style={styles.emptyTitle}>No saved tracks yet</Text>
-        <Text style={styles.emptyText}>
-          Tracks you like in the player will be saved here locally on web and
-          mobile.
-        </Text>
+      {/* Playlists Section */}
+      <Text style={styles.sectionTitleSpaced}>Playlists</Text>
+      <View style={styles.sourceInputRow}>
+        <TextInput
+          style={styles.sourceInput}
+          placeholder="New playlist name..."
+          placeholderTextColor={theme.textSubtle}
+          value={newPlaylistName}
+          onChangeText={setNewPlaylistName}
+          onSubmitEditing={handleCreatePlaylist}
+        />
+        <Pressable style={styles.loadBtn} onPress={handleCreatePlaylist}>
+          <Text style={styles.loadBtnText}>Create</Text>
+        </Pressable>
       </View>
+
+      {playlists.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Ionicons
+            name="albums-outline"
+            size={28}
+            color={theme.accent}
+          />
+          <Text style={styles.emptyTitle}>No playlists yet</Text>
+          <Text style={styles.emptyText}>
+            Create a playlist above, then tap + in the player to add songs.
+          </Text>
+        </View>
+      ) : (
+        playlists.map((pl) => {
+          const isOpen = expandedPlaylistId === pl.id;
+          return (
+            <View key={pl.id} style={styles.playlistCard}>
+              <Pressable
+                style={styles.playlistHeader}
+                onPress={() =>
+                  setExpandedPlaylistId(isOpen ? null : pl.id)
+                }
+              >
+                <View style={styles.playlistIcon}>
+                  <Ionicons
+                    name="musical-notes"
+                    size={20}
+                    color={theme.accent}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.trackTitle} numberOfLines={1}>
+                    {pl.name}
+                  </Text>
+                  <Text style={styles.trackArtist}>
+                    {pl.tracks.length}{' '}
+                    {pl.tracks.length === 1 ? 'track' : 'tracks'}
+                  </Text>
+                </View>
+                {pl.tracks.length > 0 && (
+                  <Pressable
+                    hitSlop={8}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      playTrack(pl.tracks[0], pl.tracks);
+                      setPlayerOpen(true);
+                    }}
+                    style={styles.smallIconBtn}
+                  >
+                    <Ionicons name="play" size={18} color={theme.accent} />
+                  </Pressable>
+                )}
+                <Pressable
+                  hitSlop={8}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    deletePlaylist(pl.id);
+                  }}
+                  style={styles.smallIconBtn}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={17}
+                    color={theme.textSubtle}
+                  />
+                </Pressable>
+              </Pressable>
+
+              {isOpen && (
+                <View style={styles.playlistBody}>
+                  {pl.tracks.length === 0 ? (
+                    <Text style={styles.emptyText}>
+                      No songs yet. Open a song in the player and tap + to add
+                      it here.
+                    </Text>
+                  ) : (
+                    pl.tracks.map((track) => (
+                      <Pressable
+                        key={track.id}
+                        style={styles.playlistTrackRow}
+                        onPress={() => {
+                          playTrack(track, pl.tracks);
+                          setPlayerOpen(true);
+                        }}
+                      >
+                        <Text
+                          style={[styles.trackTitle, { flex: 1, fontSize: 13 }]}
+                          numberOfLines={1}
+                        >
+                          {track.title} — {track.artist}
+                        </Text>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            removeTrackFromPlaylist(pl.id, track.id);
+                          }}
+                        >
+                          <Ionicons
+                            name="close-circle-outline"
+                            size={18}
+                            color={theme.textSubtle}
+                          />
+                        </Pressable>
+                      </Pressable>
+                    ))
+                  )}
+                </View>
+              )}
+            </View>
+          );
+        })
+      )}
+
+      {/* Downloads Section */}
+      <Text style={styles.sectionTitleSpaced}>Downloads</Text>
+      {downloads.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Ionicons
+            name="download-outline"
+            size={28}
+            color={theme.textSubtle}
+          />
+          <Text style={styles.emptyTitle}>No downloads yet</Text>
+          <Text style={styles.emptyText}>
+            Tap the download icon inside the player to save songs for offline
+            listening.
+          </Text>
+        </View>
+      ) : (
+        downloads.map((track) => {
+          const active = currentTrack?.id === track.id;
+          return (
+            <Pressable
+              key={track.id}
+              style={[styles.trackRow, active && styles.trackRowActive]}
+              onPress={() => {
+                playTrack(track, downloads);
+                setPlayerOpen(true);
+              }}
+            >
+              {track.artworkUrl ? (
+                <Image
+                  source={{ uri: track.artworkUrl }}
+                  style={styles.trackIcon}
+                />
+              ) : (
+                <View style={styles.trackIcon}>
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={18}
+                    color={theme.green}
+                  />
+                </View>
+              )}
+              <View style={styles.trackMeta}>
+                <Text
+                  style={[
+                    styles.trackTitle,
+                    active && { color: theme.accentBright },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {track.title}
+                </Text>
+                <Text style={styles.trackArtist} numberOfLines={1}>
+                  {track.artist} • Offline
+                </Text>
+              </View>
+              <Pressable
+                hitSlop={8}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  removeDownload(track.id);
+                }}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={18}
+                  color={theme.textSubtle}
+                />
+              </Pressable>
+            </Pressable>
+          );
+        })
+      )}
     </ScrollView>
   );
 
@@ -1004,5 +1224,47 @@ const styles = StyleSheet.create({
   },
   tabLabelActive: {
     color: theme.accent,
+  },
+  playlistCard: {
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: theme.radiusMd,
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  playlistHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    gap: 12,
+  },
+  playlistIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: theme.radiusSm,
+    backgroundColor: theme.surfaceElevated,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playlistBody: {
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: theme.border,
+    gap: 8,
+  },
+  playlistTrackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 6,
+  },
+  smallIconBtn: {
+    padding: 6,
   },
 });

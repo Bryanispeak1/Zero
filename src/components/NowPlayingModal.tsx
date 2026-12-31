@@ -1,11 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Modal,
   Pressable,
   SafeAreaView,
+  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -30,6 +33,9 @@ export function NowPlayingModal({ visible, onClose }: Props) {
     repeatMode,
     playbackError,
     likedIds,
+    playlists,
+    downloads,
+    downloadingIds,
     toggleLike,
     togglePlayPause,
     seekTo,
@@ -37,11 +43,34 @@ export function NowPlayingModal({ visible, onClose }: Props) {
     playPrevious,
     toggleShuffle,
     cycleRepeat,
+    downloadTrack,
+    removeDownload,
+    createPlaylist,
+    addTrackToPlaylist,
   } = usePlayer();
+
+  const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
 
   const progress =
     durationMs > 0 ? Math.min(1, Math.max(0, positionMs / durationMs)) : 0;
   const isLiked = currentTrack ? likedIds.includes(currentTrack.id) : false;
+  const isDownloaded = currentTrack
+    ? downloads.some((d) => d.id === currentTrack.id)
+    : false;
+  const isDownloading = currentTrack
+    ? downloadingIds.includes(currentTrack.id)
+    : false;
+
+  const handleCreateAndAdd = () => {
+    if (!currentTrack) return;
+    const name = newPlaylistName.trim();
+    if (!name) return;
+    const created = createPlaylist(name);
+    addTrackToPlaylist(created.id, currentTrack);
+    setNewPlaylistName('');
+    setShowPlaylistPicker(false);
+  };
 
   return (
     <Modal
@@ -86,7 +115,7 @@ export function NowPlayingModal({ visible, onClose }: Props) {
             )}
           </View>
 
-          {/* Track Meta */}
+          {/* Track Meta + Quick Actions */}
           <View style={styles.metaRow}>
             <View style={styles.metaText}>
               <Text style={styles.title} numberOfLines={1}>
@@ -95,22 +124,115 @@ export function NowPlayingModal({ visible, onClose }: Props) {
               <Text style={styles.artist} numberOfLines={1}>
                 {currentTrack
                   ? currentTrack.artist
-                  : 'Select a track or connect a source runtime'}
+                  : 'Select a track from Search'}
               </Text>
             </View>
             {currentTrack && (
-              <Pressable
-                onPress={() => toggleLike(currentTrack.id)}
-                hitSlop={10}
-              >
-                <Ionicons
-                  name={isLiked ? 'heart' : 'heart-outline'}
-                  size={24}
-                  color={isLiked ? theme.accent : theme.textMuted}
-                />
-              </Pressable>
+              <View style={styles.quickActions}>
+                <Pressable
+                  onPress={() => {
+                    if (isDownloading) return;
+                    if (isDownloaded) removeDownload(currentTrack.id);
+                    else downloadTrack(currentTrack);
+                  }}
+                  hitSlop={8}
+                >
+                  {isDownloading ? (
+                    <ActivityIndicator size="small" color={theme.accent} />
+                  ) : (
+                    <Ionicons
+                      name={
+                        isDownloaded
+                          ? 'checkmark-circle'
+                          : 'download-outline'
+                      }
+                      size={23}
+                      color={isDownloaded ? theme.green : theme.textMuted}
+                    />
+                  )}
+                </Pressable>
+                <Pressable
+                  onPress={() => setShowPlaylistPicker((v) => !v)}
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name="add-circle-outline"
+                    size={24}
+                    color={
+                      showPlaylistPicker ? theme.accent : theme.textMuted
+                    }
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => toggleLike(currentTrack.id)}
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name={isLiked ? 'heart' : 'heart-outline'}
+                    size={24}
+                    color={isLiked ? theme.accent : theme.textMuted}
+                  />
+                </Pressable>
+              </View>
             )}
           </View>
+
+          {/* Inline Playlist Picker */}
+          {showPlaylistPicker && currentTrack && (
+            <View style={styles.pickerBox}>
+              <Text style={styles.pickerTitle}>Add to Playlist</Text>
+              <View style={styles.pickerCreateRow}>
+                <TextInput
+                  style={styles.pickerInput}
+                  placeholder="New playlist name..."
+                  placeholderTextColor={theme.textSubtle}
+                  value={newPlaylistName}
+                  onChangeText={setNewPlaylistName}
+                  onSubmitEditing={handleCreateAndAdd}
+                />
+                <Pressable
+                  style={styles.pickerCreateBtn}
+                  onPress={handleCreateAndAdd}
+                >
+                  <Text style={styles.pickerCreateText}>Create</Text>
+                </Pressable>
+              </View>
+              {playlists.length > 0 && (
+                <ScrollView style={{ maxHeight: 120 }}>
+                  {playlists.map((pl) => {
+                    const alreadyIn = pl.tracks.some(
+                      (t) => t.id === currentTrack.id
+                    );
+                    return (
+                      <Pressable
+                        key={pl.id}
+                        style={styles.pickerItem}
+                        onPress={() => {
+                          if (!alreadyIn) {
+                            addTrackToPlaylist(pl.id, currentTrack);
+                          }
+                          setShowPlaylistPicker(false);
+                        }}
+                      >
+                        <Text style={styles.pickerItemName} numberOfLines={1}>
+                          {pl.name}
+                        </Text>
+                        <Ionicons
+                          name={
+                            alreadyIn
+                              ? 'checkmark-circle'
+                              : 'add-outline'
+                          }
+                          size={18}
+                          color={alreadyIn ? theme.green : theme.textMuted}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
+            </View>
+          )}
 
           {playbackError && (
             <View style={styles.errorBox}>
@@ -239,11 +361,11 @@ const styles = StyleSheet.create({
   artworkWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 20,
+    marginVertical: 16,
   },
   artwork: {
     width: '100%',
-    maxWidth: 320,
+    maxWidth: 300,
     aspectRatio: 1,
     borderRadius: theme.radiusLg,
     backgroundColor: theme.surface,
@@ -261,6 +383,11 @@ const styles = StyleSheet.create({
   metaText: {
     flex: 1,
   },
+  quickActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
   title: {
     color: theme.text,
     fontSize: 22,
@@ -270,6 +397,60 @@ const styles = StyleSheet.create({
     color: theme.textMuted,
     fontSize: 15,
     marginTop: 4,
+  },
+  pickerBox: {
+    marginTop: 12,
+    backgroundColor: theme.surfaceElevated,
+    borderRadius: theme.radiusMd,
+    borderWidth: 1,
+    borderColor: theme.border,
+    padding: 12,
+  },
+  pickerTitle: {
+    color: theme.text,
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  pickerCreateRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8,
+  },
+  pickerInput: {
+    flex: 1,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: theme.radiusSm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    color: theme.text,
+    fontSize: 13,
+  },
+  pickerCreateBtn: {
+    backgroundColor: theme.accent,
+    borderRadius: theme.radiusSm,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
+  pickerCreateText: {
+    color: theme.onAccent,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pickerItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: theme.border,
+  },
+  pickerItemName: {
+    color: theme.text,
+    fontSize: 13,
+    flex: 1,
   },
   errorBox: {
     flexDirection: 'row',

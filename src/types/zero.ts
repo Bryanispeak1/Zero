@@ -45,5 +45,17 @@ export interface Track {
   artworkUrl?: string;
 }
 
+export interface DownloadedTrack extends Track {
+  localUri: string;
+  downloadedAt: string;
+}
+
+export interface Playlist {
+  id: string;
+  name: string;
+  tracks: Track[];
+  createdAt: string;
+}
+
 export type RepeatMode = 'off' | 'all' | 'one';
 export type TabId = 'home' | 'search' | 'library' | 'sources';
