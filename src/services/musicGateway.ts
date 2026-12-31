@@ -269,14 +269,19 @@ async function fallbackToGateway(track: Track): Promise<string | null> {
   for (const query of queries) {
     try {
       const candidates = await searchGatewayMusic(query);
+      if (isDev) {
+        console.warn('[musicGateway] fallback query:', query, 'candidates:', candidates.length);
+      }
       if (candidates.length === 0) continue;
 
       const ranked = [...candidates]
-        .sort(
-          (a, b) =>
-            scoreCandidate(b, wantedTitle, wantedArtist) -
-            scoreCandidate(a, wantedTitle, wantedArtist)
-        )
+        .sort((a, b) => {
+          const aTitle = cleanQueryPart(a.title).toLowerCase() === wantedTitle ? 3 : 0;
+          const bTitle = cleanQueryPart(b.title).toLowerCase() === wantedTitle ? 3 : 0;
+          const aArtist = wantedArtist && a.artist.toLowerCase().includes(wantedArtist) ? 2 : 0;
+          const bArtist = wantedArtist && b.artist.toLowerCase().includes(wantedArtist) ? 2 : 0;
+          return (bTitle + bArtist) - (aTitle + aArtist);
+        })
         .slice(0, 4);
 
       for (const candidate of ranked) {
@@ -284,7 +289,15 @@ async function fallbackToGateway(track: Track): Promise<string | null> {
         triedIds.add(candidate.id);
         try {
           const url = await resolveGatewayTrackUrl(candidate);
-          if (url) return url;
+          if (url) {
+            if (isDev) {
+              console.warn('[musicGateway] fallback hit:', candidate.id, candidate.title);
+            }
+            return url;
+          }
+          if (isDev) {
+            console.warn('[musicGateway] fallback candidate had no downloadUrl:', candidate.id);
+          }
         } catch (err) {
           if (isDev) {
             console.warn('[musicGateway] candidate resolve failed:', candidate.id, err);
@@ -295,6 +308,32 @@ async function fallbackToGateway(track: Track): Promise<string | null> {
       if (isDev) {
         console.warn('[musicGateway] fallback search failed:', query, err);
       }
+    }
+  }
+  if (isDev) {
+    console.warn('[musicGateway] fallback exhausted with no playable URL for:', track.title);
+  }
+  return null;
+}
+
+function extractStreamFromGlobalResponse(json: any): string | null {
+  const direct = json?.streamUrl ?? json?.url ?? json?.audioUrl;
+  if (isHttpsUrl(direct)) return String(direct).trim();
+
+  const manifestB64 =
+    json?.playbackInfo?.manifest ?? json?.track?.manifest ?? json?.manifest;
+  if (typeof manifestB64 === 'string' && manifestB64.length > 0) {
+    try {
+      const decoded =
+        typeof atob === 'function'
+          ? atob(manifestB64)
+          : Buffer.from(manifestB64, 'base64').toString('utf8');
+      const baseUrlMatch = decoded.match(/<BaseURL>(https:\/\/[^<]+)<\/BaseURL>/i);
+      if (baseUrlMatch?.[1] && isHttpsUrl(baseUrlMatch[1])) {
+        return baseUrlMatch[1].trim();
+      }
+    } catch {
+      // Ignore malformed manifest
     }
   }
   return null;
@@ -312,9 +351,9 @@ export async function resolveStreamUrl(track: Track): Promise<string> {
         `${GLOBAL_RESOLVER_BASE}/global/track/?id=${encodeURIComponent(rawId)}&qualities=${encodeURIComponent(GLOBAL_QUALITIES)}`,
         15000
       );
-      const url = json?.streamUrl;
-      if (isHttpsUrl(url)) {
-        return url.trim();
+      const resolvedGlobalUrl = extractStreamFromGlobalResponse(json);
+      if (resolvedGlobalUrl) {
+        return resolvedGlobalUrl;
       }
       if (isDev) {
         console.warn('[musicGateway] Global Resolver returned no streamUrl:', rawId, json);
@@ -332,7 +371,7 @@ export async function resolveStreamUrl(track: Track): Promise<string> {
       'No playable stream returned by Global Resolver or Gateway fallback.'
     );
   }
-
+  // ...existing gateway branch...
   const json = await gatewayGet(`/songs/${encodeURIComponent(rawId)}`);
   const data = json?.data;
   const song = Array.isArray(data) ? data[0] : data;
