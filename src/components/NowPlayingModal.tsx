@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Image,
   Modal,
   Pressable,
   SafeAreaView,
@@ -69,13 +70,20 @@ export function NowPlayingModal({ visible, onClose }: Props) {
 
           {/* Artwork */}
           <View style={styles.artworkWrap}>
-            <View style={styles.artwork}>
-              <Ionicons
-                name="musical-notes"
-                size={72}
-                color={theme.textSubtle}
+            {currentTrack?.artworkUrl ? (
+              <Image
+                source={{ uri: currentTrack.artworkUrl }}
+                style={styles.artwork}
               />
-            </View>
+            ) : (
+              <View style={styles.artwork}>
+                <Ionicons
+                  name="musical-notes"
+                  size={72}
+                  color={theme.accent}
+                />
+              </View>
+            )}
           </View>
 
           {/* Track Meta */}
@@ -161,7 +169,7 @@ export function NowPlayingModal({ visible, onClose }: Props) {
               <Ionicons
                 name={isBuffering ? 'hourglass' : isPlaying ? 'pause' : 'play'}
                 size={32}
-                color={theme.bg}
+                color={theme.onAccent}
               />
             </Pressable>
 

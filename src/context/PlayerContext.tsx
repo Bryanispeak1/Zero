@@ -27,6 +27,7 @@ const STORAGE_KEYS = {
   repoUrl: '@zero/repoUrl',
   activeModuleId: '@zero/activeModuleId',
   likedIds: '@zero/likedIds',
+  recentTracks: '@zero/recentTracks',
 };
 
 interface PlayerContextValue {
@@ -41,6 +42,7 @@ interface PlayerContextValue {
 
   // Library & queue
   queue: Track[];
+  recentTracks: Track[];
   currentTrack: Track | null;
   likedIds: string[];
   toggleLike: (trackId: string) => void;
@@ -77,6 +79,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [catalogueError, setCatalogueError] = useState<string | null>(null);
 
   const [queue, setQueue] = useState<Track[]>([]);
+  const [recentTracks, setRecentTracks] = useState<Track[]>([]);
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [likedIds, setLikedIds] = useState<string[]>([]);
 
@@ -133,10 +136,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // Ignore on web or unsupported environments
       }
 
-      const [savedRepo, savedMod, savedLikes] = await Promise.all([
+      const [savedRepo, savedMod, savedLikes, savedRecents] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEYS.repoUrl),
         AsyncStorage.getItem(STORAGE_KEYS.activeModuleId),
         AsyncStorage.getItem(STORAGE_KEYS.likedIds),
+        AsyncStorage.getItem(STORAGE_KEYS.recentTracks),
       ]);
 
       if (!mounted) return;
@@ -144,6 +148,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (savedLikes) {
         try {
           setLikedIds(JSON.parse(savedLikes));
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+      if (savedRecents) {
+        try {
+          const parsed = JSON.parse(savedRecents);
+          if (Array.isArray(parsed)) setRecentTracks(parsed);
         } catch {
           // ignore invalid JSON
         }
@@ -178,6 +190,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     async (track: Track, nextQueue?: Track[]) => {
       setPlaybackError(null);
       setCurrentTrack(track);
+      setRecentTracks((prev) => {
+        const next = [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 12);
+        AsyncStorage.setItem(STORAGE_KEYS.recentTracks, JSON.stringify(next)).catch(
+          () => {}
+        );
+        return next;
+      });
       if (nextQueue) {
         setQueue(nextQueue);
       } else {
@@ -307,6 +326,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         loadCatalogue,
         selectModule,
         queue,
+        recentTracks,
         currentTrack,
         likedIds,
         toggleLike,

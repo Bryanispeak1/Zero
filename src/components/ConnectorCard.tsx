@@ -70,7 +70,7 @@ export function ConnectorCard({ module, isSelected, onSelect }: Props) {
           <Ionicons
             name={isSelected ? 'checkmark-circle' : 'radio-button-off'}
             size={16}
-            color={isSelected ? theme.bg : theme.text}
+            color={isSelected ? theme.onAccent : theme.text}
           />
           <Text
             style={[
@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   selectBtnTextActive: {
-    color: theme.bg,
+    color: theme.onAccent,
   },
   detailsBtn: {
     flexDirection: 'row',

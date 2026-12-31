@@ -31,8 +31,11 @@ function ZeroShell() {
     loadCatalogue,
     selectModule,
     queue,
+    recentTracks,
     currentTrack,
     likedIds,
+    isPlaying,
+    togglePlayPause,
     playTrack,
     clearQueue,
   } = usePlayer();
@@ -71,40 +74,145 @@ function ZeroShell() {
 
   const renderHome = () => (
     <ScrollView contentContainerStyle={styles.scrollContent}>
-      <View style={styles.heroCard}>
-        <View style={styles.heroHeader}>
-          <View style={styles.statusDot} />
-          <Text style={styles.heroEyebrow}>
-            {catalogue ? 'CONNECTED REPOSITORY' : 'CONNECTOR FRAME'}
-          </Text>
+      {/* Now Playing Hero Card */}
+      <Pressable
+        style={styles.heroCard}
+        onPress={() => {
+          if (currentTrack) setPlayerOpen(true);
+          else setTab('search');
+        }}
+      >
+        <View style={styles.nowPlayingRow}>
+          {currentTrack?.artworkUrl ? (
+            <Image
+              source={{ uri: currentTrack.artworkUrl }}
+              style={styles.heroArtwork}
+            />
+          ) : (
+            <View style={styles.heroArtwork}>
+              <Ionicons
+                name="musical-notes"
+                size={36}
+                color={theme.accent}
+              />
+            </View>
+          )}
+
+          <View style={styles.heroInfo}>
+            <View style={styles.heroHeader}>
+              <View style={styles.statusDotRed} />
+              <Text style={styles.heroEyebrow}>
+                {currentTrack
+                  ? isPlaying
+                    ? 'NOW PLAYING'
+                    : 'PAUSED'
+                  : 'READY TO LISTEN'}
+              </Text>
+            </View>
+            <Text style={styles.heroTitle} numberOfLines={1}>
+              {currentTrack ? currentTrack.title : 'Discover Music'}
+            </Text>
+            <Text style={styles.heroSubtitle} numberOfLines={2}>
+              {currentTrack
+                ? currentTrack.artist
+                : 'Search any song or artist to start streaming in Zero.'}
+            </Text>
+
+            <View style={styles.heroActions}>
+              {currentTrack ? (
+                <Pressable
+                  style={styles.primaryBtn}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    togglePlayPause();
+                  }}
+                >
+                  <Ionicons
+                    name={isPlaying ? 'pause' : 'play'}
+                    size={16}
+                    color={theme.onAccent}
+                  />
+                  <Text style={styles.primaryBtnText}>
+                    {isPlaying ? 'Pause' : 'Resume'}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  style={styles.primaryBtn}
+                  onPress={() => setTab('search')}
+                >
+                  <Ionicons name="search" size={16} color={theme.onAccent} />
+                  <Text style={styles.primaryBtnText}>Search Music</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
         </View>
-        <Text style={styles.heroTitle}>
-          {catalogue ? catalogue.repository : 'Zero Music Player'}
-        </Text>
-        <Text style={styles.heroSubtitle}>
-          {activeModule
-            ? `Active: ${activeModule.moduleIdentity} (v${activeModule.version}) — ${activeModule.presentation.purpose}`
-            : 'Load a GitHub connector catalogue to activate your sources.'}
-        </Text>
-        <View style={styles.heroActions}>
-          <Pressable
-            style={styles.primaryBtn}
-            onPress={() => setTab('sources')}
-          >
-            <Ionicons name="git-branch-outline" size={16} color={theme.bg} />
-            <Text style={styles.primaryBtnText}>Manage Sources</Text>
-          </Pressable>
-          <Pressable
-            style={styles.secondaryBtn}
-            onPress={() => loadCatalogue(repoUrl)}
-          >
-            <Ionicons name="refresh" size={16} color={theme.text} />
-            <Text style={styles.secondaryBtnText}>Sync</Text>
-          </Pressable>
-        </View>
+      </Pressable>
+
+      {/* Recently Played Horizontal Strip */}
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Recently Played</Text>
       </View>
 
-      <View style={styles.sectionHeader}>
+      {recentTracks.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Ionicons
+            name="time-outline"
+            size={28}
+            color={theme.accent}
+          />
+          <Text style={styles.emptyTitle}>No recent tracks yet</Text>
+          <Text style={styles.emptyText}>
+            Songs you play will appear here so you can scroll and replay them
+            anytime.
+          </Text>
+        </View>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.recentStrip}
+        >
+          {recentTracks.map((track) => {
+            const active = currentTrack?.id === track.id;
+            return (
+              <Pressable
+                key={track.id}
+                style={[styles.recentCard, active && styles.recentCardActive]}
+                onPress={() => {
+                  playTrack(track, recentTracks);
+                  setPlayerOpen(true);
+                }}
+              >
+                {track.artworkUrl ? (
+                  <Image
+                    source={{ uri: track.artworkUrl }}
+                    style={styles.recentArtwork}
+                  />
+                ) : (
+                  <View style={styles.recentArtwork}>
+                    <Ionicons
+                      name="musical-note"
+                      size={28}
+                      color={theme.accent}
+                    />
+                  </View>
+                )}
+                <Text style={styles.recentTitle} numberOfLines={1}>
+                  {track.title}
+                </Text>
+                <Text style={styles.recentArtist} numberOfLines={1}>
+                  {track.artist}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+
+      {/* Up Next Queue */}
+      <View style={[styles.sectionHeader, { marginTop: 24 }]}>
         <Text style={styles.sectionTitle}>Up Next</Text>
         {queue.length > 0 && (
           <Pressable onPress={clearQueue}>
@@ -117,12 +225,12 @@ function ZeroShell() {
         <View style={styles.emptyCard}>
           <Ionicons
             name="disc-outline"
-            size={32}
+            size={28}
             color={theme.textSubtle}
           />
           <Text style={styles.emptyTitle}>Your queue is empty</Text>
           <Text style={styles.emptyText}>
-            Connect your module runtime to resolve and queue tracks inside Zero.
+            Play a song from Search to build your queue.
           </Text>
         </View>
       ) : (
@@ -134,15 +242,25 @@ function ZeroShell() {
               style={[styles.trackRow, active && styles.trackRowActive]}
               onPress={() => playTrack(track)}
             >
-              <View style={styles.trackIcon}>
-                <Ionicons
-                  name={active ? 'volume-high' : 'musical-note'}
-                  size={18}
-                  color={active ? theme.accent : theme.textMuted}
+              {track.artworkUrl ? (
+                <Image
+                  source={{ uri: track.artworkUrl }}
+                  style={styles.trackIcon}
                 />
-              </View>
+              ) : (
+                <View style={styles.trackIcon}>
+                  <Ionicons
+                    name={active ? 'volume-high' : 'musical-note'}
+                    size={18}
+                    color={active ? theme.accent : theme.textMuted}
+                  />
+                </View>
+              )}
               <View style={styles.trackMeta}>
-                <Text style={styles.trackTitle} numberOfLines={1}>
+                <Text
+                  style={[styles.trackTitle, active && { color: theme.accentBright }]}
+                  numberOfLines={1}
+                >
                   {track.title}
                 </Text>
                 <Text style={styles.trackArtist} numberOfLines={1}>
@@ -297,8 +415,39 @@ function ZeroShell() {
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <Text style={styles.pageTitle}>Sources</Text>
       <Text style={styles.pageSubtitle}>
-        Paste any GitHub connector repository URL to fetch its `catalogue.json`.
+        Paste any GitHub connector repository URL to fetch its catalogue.json.
       </Text>
+
+      <View style={styles.connectedCard}>
+        <View style={styles.heroHeader}>
+          <View
+            style={[
+              styles.statusDot,
+              { backgroundColor: catalogue ? theme.green : theme.amber },
+            ]}
+          />
+          <Text style={styles.heroEyebrow}>
+            {catalogue ? 'CONNECTED REPOSITORY' : 'NO REPOSITORY LOADED'}
+          </Text>
+        </View>
+        <Text style={styles.connectedTitle}>
+          {catalogue ? catalogue.repository : 'Zero Music Player'}
+        </Text>
+        <Text style={styles.heroSubtitle}>
+          {activeModule
+            ? `Active: ${activeModule.moduleIdentity} (v${activeModule.version}) — ${activeModule.presentation.purpose}`
+            : 'Load a GitHub connector catalogue to activate your sources.'}
+        </Text>
+        <View style={styles.heroActions}>
+          <Pressable
+            style={styles.secondaryBtn}
+            onPress={() => loadCatalogue(repoUrl)}
+          >
+            <Ionicons name="refresh" size={16} color={theme.text} />
+            <Text style={styles.secondaryBtnText}>Sync</Text>
+          </Pressable>
+        </View>
+      </View>
 
       <View style={styles.sourceInputRow}>
         <TextInput
@@ -316,7 +465,7 @@ function ZeroShell() {
           disabled={isLoadingCatalogue}
         >
           {isLoadingCatalogue ? (
-            <ActivityIndicator size="small" color={theme.bg} />
+            <ActivityIndicator size="small" color={theme.onAccent} />
           ) : (
             <Text style={styles.loadBtnText}>Load</Text>
           )}
@@ -478,10 +627,10 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.border,
   },
   brand: {
-    color: theme.text,
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: 4,
+    color: theme.accent,
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: 5,
   },
   sourcePill: {
     flexDirection: 'row',
@@ -499,6 +648,12 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: theme.green,
+  },
+  statusDotRed: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: theme.accent,
   },
   statusDotSmall: {
     width: 6,
@@ -518,40 +673,71 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   heroCard: {
+    backgroundColor: theme.surfaceElevated,
+    borderRadius: theme.radiusLg,
+    borderWidth: 1,
+    borderColor: theme.accentBorder,
+    padding: 16,
+    marginBottom: 24,
+  },
+  connectedCard: {
     backgroundColor: theme.surface,
     borderRadius: theme.radiusLg,
     borderWidth: 1,
     borderColor: theme.border,
-    padding: 20,
-    marginBottom: 24,
+    padding: 18,
+    marginBottom: 16,
+  },
+  connectedTitle: {
+    color: theme.text,
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  nowPlayingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  heroArtwork: {
+    width: 104,
+    height: 104,
+    borderRadius: theme.radiusMd,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroInfo: {
+    flex: 1,
   },
   heroHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 10,
+    gap: 6,
+    marginBottom: 4,
   },
   heroEyebrow: {
-    color: theme.textSubtle,
-    fontSize: 11,
+    color: theme.accentBright,
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 1.2,
+    letterSpacing: 1.4,
   },
   heroTitle: {
     color: theme.text,
-    fontSize: 22,
+    fontSize: 19,
     fontWeight: '700',
   },
   heroSubtitle: {
     color: theme.textMuted,
     fontSize: 13,
-    lineHeight: 19,
-    marginTop: 6,
+    lineHeight: 18,
+    marginTop: 3,
   },
   heroActions: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 18,
+    marginTop: 12,
   },
   primaryBtn: {
     flexDirection: 'row',
@@ -559,13 +745,50 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: theme.accent,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: theme.radiusFull,
   },
   primaryBtnText: {
-    color: theme.bg,
+    color: theme.onAccent,
     fontSize: 13,
     fontWeight: '700',
+  },
+  recentStrip: {
+    gap: 12,
+    paddingRight: 8,
+  },
+  recentCard: {
+    width: 132,
+    backgroundColor: theme.surface,
+    borderRadius: theme.radiusMd,
+    borderWidth: 1,
+    borderColor: theme.border,
+    padding: 10,
+  },
+  recentCardActive: {
+    borderColor: theme.accent,
+    backgroundColor: theme.surfaceElevated,
+  },
+  recentArtwork: {
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: theme.radiusSm,
+    backgroundColor: theme.bg,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  recentTitle: {
+    color: theme.text,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  recentArtist: {
+    color: theme.textMuted,
+    fontSize: 11,
+    marginTop: 2,
   },
   secondaryBtn: {
     flexDirection: 'row',
@@ -658,7 +881,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   loadBtnText: {
-    color: theme.bg,
+    color: theme.onAccent,
     fontSize: 14,
     fontWeight: '700',
   },

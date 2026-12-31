@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { usePlayer } from '../context/PlayerContext';
 import { theme } from '../theme';
@@ -28,9 +28,16 @@ export function MiniPlayer({ onOpen }: Props) {
       </View>
 
       <View style={styles.content}>
-        <View style={styles.artwork}>
-          <Ionicons name="musical-notes" size={18} color={theme.textMuted} />
-        </View>
+        {currentTrack?.artworkUrl ? (
+          <Image
+            source={{ uri: currentTrack.artworkUrl }}
+            style={styles.artwork}
+          />
+        ) : (
+          <View style={styles.artwork}>
+            <Ionicons name="musical-notes" size={18} color={theme.accent} />
+          </View>
+        )}
 
         <View style={styles.info}>
           <Text style={styles.title} numberOfLines={1}>
