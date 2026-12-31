@@ -20,8 +20,21 @@ import { DEFAULT_CONNECTOR_REPO, formatDuration } from './src/services/githubCon
 import { searchAllSources, sourceLabel } from './src/services/musicGateway';
 import { TabId, Track } from './src/types/zero';
 import { theme } from './src/theme';
+import {
+  GATEWAY_MODULE_ID,
+  searchAllSources,
+  sourceLabel,
+} from './src/services/musicGateway';
 
 function ZeroShell() {
+
+const [sourceFilter, setSourceFilter] = useState<'all' | 'gateway'>('gateway');
+
+const visibleSearchResults =
+  sourceFilter === 'gateway'
+    ? searchResults.filter((track) => track.sourceModuleId === GATEWAY_MODULE_ID)
+    : searchResults;
+
   const {
     repoUrl,
     catalogue,
@@ -291,117 +304,149 @@ function ZeroShell() {
     </ScrollView>
   );
 
-  const renderSearch = () => (
-    <ScrollView contentContainerStyle={styles.scrollContent}>
-      <Text style={styles.pageTitle}>Search</Text>
-      <View style={styles.sourceInputRow}>
-        <View style={[styles.searchBar, { flex: 1, marginTop: 0, marginBottom: 0 }]}>
-          <Ionicons name="search" size={18} color={theme.textSubtle} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search tracks, artists, or albums..."
-            placeholderTextColor={theme.textSubtle}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            onSubmitEditing={handleSearch}
-            returnKeyType="search"
-          />
-          {searchQuery.length > 0 && (
-            <Pressable
-              onPress={() => {
-                setSearchQuery('');
-                setSearchResults([]);
-                setSearchError(null);
-                setHasSearched(false);
-              }}
-            >
-              <Ionicons name="close-circle" size={18} color={theme.textSubtle} />
-            </Pressable>
-          )}
-        </View>
-        <Pressable
-          style={styles.loadBtn}
-          onPress={handleSearch}
-          disabled={isSearching}
-        >
-          {isSearching ? (
-            <ActivityIndicator size="small" color={theme.bg} />
-          ) : (
-            <Text style={styles.loadBtnText}>Go</Text>
-          )}
-        </Pressable>
+const renderSearch = () => (
+  <ScrollView contentContainerStyle={styles.scrollContent}>
+    <Text style={styles.pageTitle}>Search</Text>
+    <View style={styles.sourceInputRow}>
+      <View style={[styles.searchBar, { flex: 1, marginTop: 0, marginBottom: 0 }]}>
+        <Ionicons name="search" size={18} color={theme.textSubtle} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search tracks, artists, or albums..."
+          placeholderTextColor={theme.textSubtle}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          onSubmitEditing={handleSearch}
+          returnKeyType="search"
+        />
+        {searchQuery.length > 0 && (
+          <Pressable
+            onPress={() => {
+              setSearchQuery('');
+              setSearchResults([]);
+              setSearchError(null);
+              setHasSearched(false);
+            }}
+          >
+            <Ionicons name="close-circle" size={18} color={theme.textSubtle} />
+          </Pressable>
+        )}
       </View>
+      <Pressable
+        style={styles.loadBtn}
+        onPress={handleSearch}
+        disabled={isSearching}
+      >
+        {isSearching ? (
+          <ActivityIndicator size="small" color={theme.bg} />
+        ) : (
+          <Text style={styles.loadBtnText}>Go</Text>
+        )}
+      </Pressable>
+    </View>
 
-      {searchError && (
-        <View style={styles.errorBanner}>
-          <Ionicons name="alert-circle" size={16} color={theme.red} />
-          <Text style={styles.errorBannerText}>{searchError}</Text>
-        </View>
-      )}
-
-      {isSearching ? (
-        <View style={styles.emptyCard}>
-          <ActivityIndicator size="small" color={theme.accent} />
-          <Text style={styles.emptyText}>Searching gateway mirrors…</Text>
-        </View>
-      ) : searchResults.length > 0 ? (
-        searchResults.map((track) => {
-          const active = currentTrack?.id === track.id;
-          return (
-            <Pressable
-              key={track.id}
-              style={[styles.trackRow, active && styles.trackRowActive]}
-              onPress={() => {
-                playTrack(track, searchResults);
-                setPlayerOpen(true);
-              }}
+    {/* Source filter chips */}
+    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 12 }}>
+      {(['gateway', 'all'] as const).map((mode) => {
+        const selected = sourceFilter === mode;
+        return (
+          <Pressable
+            key={mode}
+            onPress={() => setSourceFilter(mode)}
+            style={[
+              styles.sourcePill,
+              selected && { borderColor: theme.accent, backgroundColor: theme.surfaceElevated ?? theme.surface },
+            ]}
+          >
+            <Text
+              style={[
+                styles.sourcePillText,
+                selected && { color: theme.accentBright ?? theme.accent },
+              ]}
             >
-              {track.artworkUrl ? (
-                <Image
-                  source={{ uri: track.artworkUrl }}
-                  style={styles.trackIcon}
+              {mode === 'gateway' ? 'Gateway' : 'All'}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+
+    {searchError && (
+      <View style={styles.errorBanner}>
+        <Ionicons name="alert-circle" size={16} color={theme.red} />
+        <Text style={styles.errorBannerText}>{searchError}</Text>
+      </View>
+    )}
+
+    {isSearching ? (
+      <View style={styles.emptyCard}>
+        <ActivityIndicator size="small" color={theme.accent} />
+        <Text style={styles.emptyText}>Searching gateway mirrors…</Text>
+      </View>
+    ) : visibleSearchResults.length > 0 ? (
+      visibleSearchResults.map((track) => {
+        const active = currentTrack?.id === track.id;
+        return (
+          <Pressable
+            key={track.id}
+            style={[styles.trackRow, active && styles.trackRowActive]}
+            onPress={() => {
+              playTrack(track, visibleSearchResults);
+              setPlayerOpen(true);
+            }}
+          >
+            {track.artworkUrl ? (
+              <Image
+                source={{ uri: track.artworkUrl }}
+                style={styles.trackIcon}
+              />
+            ) : (
+              <View style={styles.trackIcon}>
+                <Ionicons
+                  name={active ? 'volume-high' : 'musical-note'}
+                  size={18}
+                  color={active ? theme.accent : theme.textMuted}
                 />
-              ) : (
-                <View style={styles.trackIcon}>
-                  <Ionicons
-                    name={active ? 'volume-high' : 'musical-note'}
-                    size={18}
-                    color={active ? theme.accent : theme.textMuted}
-                  />
-                </View>
-              )}
-              <View style={styles.trackMeta}>
-                <Text style={styles.trackTitle} numberOfLines={1}>
-                  {track.title}
-                </Text>
-                <Text style={styles.trackArtist} numberOfLines={1}>
-                  {track.artist}
-                  {sourceLabel(track.sourceModuleId)
-                    ? ` • ${sourceLabel(track.sourceModuleId)}`
-                    : ''}
-                </Text>
               </View>
-              <Text style={styles.trackDuration}>
-                {formatDuration(track.durationMs)}
+            )}
+            <View style={styles.trackMeta}>
+              <Text style={styles.trackTitle} numberOfLines={1}>
+                {track.title}
               </Text>
-            </Pressable>
-          );
-        })
-      ) : (
-        <View style={styles.emptyCard}>
-          <Ionicons name="radio-outline" size={32} color={theme.textSubtle} />
-          <Text style={styles.emptyTitle}>
-            {hasSearched ? 'No songs found' : 'Search for music'}
-          </Text>
-          <Text style={styles.emptyText}>
-            {hasSearched
+              <Text style={styles.trackArtist} numberOfLines={1}>
+                {track.artist}
+                {sourceLabel(track.sourceModuleId)
+                  ? ` • ${sourceLabel(track.sourceModuleId)}`
+                  : ''}
+              </Text>
+            </View>
+            <Text style={styles.trackDuration}>
+              {formatDuration(track.durationMs)}
+            </Text>
+          </Pressable>
+        );
+      })
+    ) : (
+      <View style={styles.emptyCard}>
+        <Ionicons name="radio-outline" size={32} color={theme.textSubtle} />
+        <Text style={styles.emptyTitle}>
+          {hasSearched && searchResults.length > 0
+            ? 'No Gateway matches'
+            : hasSearched
+              ? 'No songs found'
+              : 'Search for music'}
+        </Text>
+        <Text style={styles.emptyText}>
+          {hasSearched && searchResults.length > 0
+            ? 'Switch to All to include Global Resolver results.'
+            : hasSearched
               ? 'Try a different song title or artist name.'
               : `Powered by ${activeModule ? activeModule.moduleIdentity : 'Synthetiq Music Gateway'}. Type a song or artist above and press Go.`}
-          </Text>
-        </View>
-      )}
-    </ScrollView>
-  );
+        </Text>
+      </View>
+    )}
+  </ScrollView>
+);
 
   const handleCreatePlaylist = () => {
     const name = newPlaylistName.trim();
