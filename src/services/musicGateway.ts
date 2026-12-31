@@ -193,11 +193,11 @@ export async function searchAllSources(query: string): Promise<Track[]> {
   const globalTracks = globalRes.status === 'fulfilled' ? globalRes.value : [];
   const gatewayTracks = gatewayRes.status === 'fulfilled' ? gatewayRes.value : [];
 
-  // Interleave results so both sources appear near the top
-  const maxLen = Math.max(globalTracks.length, gatewayTracks.length);
+  // Interleave results with Gateway first (direct playable 320kbps streams)
+  const maxLen = Math.max(gatewayTracks.length, globalTracks.length);
   for (let i = 0; i < maxLen; i++) {
-    if (i < globalTracks.length) combined.push(globalTracks[i]);
     if (i < gatewayTracks.length) combined.push(gatewayTracks[i]);
+    if (i < globalTracks.length) combined.push(globalTracks[i]);
   }
 
   if (
@@ -211,27 +211,48 @@ export async function searchAllSources(query: string): Promise<Track[]> {
   return combined;
 }
 
+function cleanQueryPart(value: string): string {
+  return value
+    .replace(/\s*[\(\[]\s*(feat\.?|ft\.?|with|prod\.?|official|audio|video|explicit|remaster(ed)?).*?[\)\]]/gi, '')
+    .replace(/\s*-\s*(single|ep|deluxe|bonus).*$/gi, '')
+    .trim();
+}
+
+async function resolveGatewayTrackUrl(track: Track): Promise<string | null> {
+  if (track.streamUrl) return track.streamUrl;
+  const rawId = track.id.replace(/^gw:/, '');
+  const json = await gatewayGet(`/songs/${encodeURIComponent(rawId)}`);
+  const data = json?.data;
+  const song = Array.isArray(data) ? data[0] : data;
+  return pickDownloadUrl(song?.downloadUrl) || null;
+}
+
 async function fallbackToGateway(track: Track): Promise<string | null> {
-  try {
-    const query = `${track.title} ${track.artist}`.trim();
-    const candidates = await searchGatewayMusic(query);
-    if (candidates.length === 0) return null;
+  const cleanTitle = cleanQueryPart(track.title);
+  const primaryArtist = cleanQueryPart(track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0] || '');
+  const queries = [
+    `${cleanTitle} ${primaryArtist}`.trim(),
+    cleanTitle,
+  ].filter(Boolean);
 
-    const wantedTitle = track.title.toLowerCase();
-    const exact =
-      candidates.find((c) => c.title.toLowerCase() === wantedTitle) ||
-      candidates[0];
+  const wantedTitle = cleanTitle.toLowerCase();
 
-    if (exact.streamUrl) return exact.streamUrl;
+  for (const query of queries) {
+    try {
+      const candidates = await searchGatewayMusic(query);
+      if (candidates.length === 0) continue;
 
-    const rawId = exact.id.replace(/^gw:/, '');
-    const json = await gatewayGet(`/songs/${encodeURIComponent(rawId)}`);
-    const data = json?.data;
-    const song = Array.isArray(data) ? data[0] : data;
-    return pickDownloadUrl(song?.downloadUrl) || null;
-  } catch {
-    return null;
+      const exact =
+        candidates.find((c) => cleanQueryPart(c.title).toLowerCase() === wantedTitle) ||
+        candidates[0];
+
+      const url = await resolveGatewayTrackUrl(exact);
+      if (url) return url;
+    } catch {
+      // Try next query
+    }
   }
+  return null;
 }
 
 export async function resolveStreamUrl(track: Track): Promise<string> {
