@@ -21,9 +21,7 @@ import { searchAllSources, sourceLabel } from './src/services/musicGateway';
 import { TabId, Track } from './src/types/zero';
 import { theme } from './src/theme';
 import {
-  GATEWAY_MODULE_ID,
-  searchAllSources,
-  sourceLabel,
+  GATEWAY_MODULE_ID
 } from './src/services/musicGateway';
 
 function ZeroShell() {
