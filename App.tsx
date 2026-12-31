@@ -28,11 +28,6 @@ function ZeroShell() {
 
 const [sourceFilter, setSourceFilter] = useState<'all' | 'gateway'>('gateway');
 
-const visibleSearchResults =
-  sourceFilter === 'gateway'
-    ? searchResults.filter((track) => track.sourceModuleId === GATEWAY_MODULE_ID)
-    : searchResults;
-
   const {
     repoUrl,
     catalogue,
@@ -63,12 +58,17 @@ const visibleSearchResults =
   const [urlInput, setUrlInput] = useState(repoUrl || DEFAULT_CONNECTOR_REPO);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Track[]>([]);
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'gateway'>('gateway');
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [expandedPlaylistId, setExpandedPlaylistId] = useState<string | null>(null);
 
+  const visibleSearchResults =
+    sourceFilter === 'gateway'
+      ? searchResults.filter((track) => track.sourceModuleId === GATEWAY_MODULE_ID)
+      : searchResults;
   const handleLoadRepo = () => {
     loadCatalogue(urlInput);
   };
