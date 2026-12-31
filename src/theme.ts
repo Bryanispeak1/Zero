@@ -1,0 +1,18 @@
+export const theme = {
+  bg: '#0A0A0D',
+  surface: '#14141A',
+  surfaceElevated: '#1E1E27',
+  border: '#272733',
+  text: '#F5F5F7',
+  textMuted: '#9B9BA8',
+  textSubtle: '#666674',
+  accent: '#FFFFFF',
+  accentSoft: 'rgba(255, 255, 255, 0.12)',
+  green: '#34D399',
+  amber: '#FBBF24',
+  red: '#F87171',
+  radiusSm: 8,
+  radiusMd: 14,
+  radiusLg: 20,
+  radiusFull: 999,
+};
