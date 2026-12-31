@@ -21,6 +21,7 @@ import {
   DEFAULT_CONNECTOR_REPO,
   fetchConnectorCatalogue,
 } from '../services/githubConnector';
+import { resolveGatewayStreamUrl } from '../services/musicGateway';
 
 const STORAGE_KEYS = {
   repoUrl: '@zero/repoUrl',
@@ -185,20 +186,32 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      if (!track.streamUrl) {
+      let streamUrl = track.streamUrl;
+      if (!streamUrl) {
         try {
-          player.pause();
-        } catch {
-          // ignore
+          streamUrl = await resolveGatewayStreamUrl(track.id);
+          const resolvedTrack: Track = { ...track, streamUrl };
+          setCurrentTrack(resolvedTrack);
+          setQueue((prev) =>
+            prev.map((t) => (t.id === track.id ? resolvedTrack : t))
+          );
+        } catch (err) {
+          try {
+            player.pause();
+          } catch {
+            // ignore
+          }
+          setPlaybackError(
+            err instanceof Error
+              ? err.message
+              : 'Could not resolve a playable stream for this track.'
+          );
+          return;
         }
-        setPlaybackError(
-          'No audio stream URL resolved yet. Connect a module runtime to stream this track.'
-        );
-        return;
       }
 
       try {
-        player.replace({ uri: track.streamUrl });
+        player.replace({ uri: streamUrl });
         player.play();
       } catch (err) {
         setPlaybackError(
