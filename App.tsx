@@ -17,7 +17,7 @@ import { ConnectorCard } from './src/components/ConnectorCard';
 import { MiniPlayer } from './src/components/MiniPlayer';
 import { NowPlayingModal } from './src/components/NowPlayingModal';
 import { DEFAULT_CONNECTOR_REPO, formatDuration } from './src/services/githubConnector';
-import { searchGatewayMusic } from './src/services/musicGateway';
+import { searchAllSources, sourceLabel } from './src/services/musicGateway';
 import { TabId, Track } from './src/types/zero';
 import { theme } from './src/theme';
 
@@ -60,7 +60,7 @@ function ZeroShell() {
     setSearchError(null);
     setHasSearched(true);
     try {
-      const results = await searchGatewayMusic(q);
+      const results = await searchAllSources(q);
       setSearchResults(results);
     } catch (err) {
       setSearchError(
@@ -362,6 +362,9 @@ function ZeroShell() {
                 </Text>
                 <Text style={styles.trackArtist} numberOfLines={1}>
                   {track.artist}
+                  {sourceLabel(track.sourceModuleId)
+                    ? ` • ${sourceLabel(track.sourceModuleId)}`
+                    : ''}
                 </Text>
               </View>
               <Text style={styles.trackDuration}>

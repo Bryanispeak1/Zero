@@ -1,11 +1,18 @@
 import { Track } from '../types/zero';
 
+export const GATEWAY_MODULE_ID = 'synthetiq-music-gateway-v1';
+export const GLOBAL_RESOLVER_MODULE_ID = 'synthetiq-global-resolver-v1';
+
 const GATEWAY_MIRRORS = [
   'https://backend.listenfree.in/api',
   'https://backend2.listenfree.in/api',
   'https://music-api.albatross0071.workers.dev/api',
   'https://music-api2.albatross0071.workers.dev/api',
 ];
+
+const GLOBAL_RESOLVER_BASE =
+  'https://stop-using-my-instance.anothermoumen4.workers.dev';
+const GLOBAL_QUALITIES = 'FLAC_HIRES,FLAC,AACLC';
 
 function decodeHtml(text: string): string {
   return text
@@ -41,7 +48,7 @@ function pickDownloadUrl(downloadUrl: unknown): string {
   return stream320 || fallback;
 }
 
-function mapItemToTrack(item: Record<string, any>): Track | null {
+function mapGatewayItem(item: Record<string, any>): Track | null {
   const rawId = item?.providerItemId || item?.id || item?.songId;
   if (!rawId) return null;
 
@@ -71,33 +78,74 @@ function mapItemToTrack(item: Record<string, any>): Track | null {
   const durationSec = Number(item.durationSeconds || item.duration) || 0;
 
   return {
-    id: String(rawId),
+    id: `gw:${rawId}`,
     title,
     artist,
     album,
     durationMs: durationSec > 0 ? durationSec * 1000 : 0,
     streamUrl: pickDownloadUrl(item.downloadUrl),
     artworkUrl: pickImageUrl(item.image || item.imageUrl),
-    sourceModuleId: 'synthetiq-music-gateway-v1',
+    sourceModuleId: GATEWAY_MODULE_ID,
   };
 }
 
-async function mirrorGet(path: string): Promise<any> {
+function mapGlobalItem(item: Record<string, any>): Track | null {
+  const rawId = item?.id || item?.trackId || item?.appleId;
+  if (!rawId) return null;
+
+  const title = decodeHtml(String(item.title || item.name || 'Untitled'));
+  const artist = decodeHtml(
+    String(
+      item.artist ||
+        item.artistName ||
+        (Array.isArray(item.artists) ? item.artists.join(', ') : '') ||
+        'Unknown Artist'
+    )
+  );
+  const album = item.album?.name
+    ? decodeHtml(String(item.album.name))
+    : typeof item.album === 'string'
+      ? decodeHtml(item.album)
+      : item.albumName
+        ? decodeHtml(String(item.albumName))
+        : undefined;
+
+  const durationSec = Number(item.durationSeconds || item.duration) || 0;
+  const durationMs =
+    durationSec > 10000 ? durationSec : durationSec > 0 ? durationSec * 1000 : 0;
+
+  return {
+    id: `gl:${rawId}`,
+    title,
+    artist,
+    album,
+    durationMs,
+    streamUrl: '',
+    artworkUrl: pickImageUrl(item.artwork || item.artworkUrl || item.image || item.cover),
+    sourceModuleId: GLOBAL_RESOLVER_MODULE_ID,
+  };
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 9000): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function gatewayGet(path: string): Promise<any> {
   let lastError: Error | null = null;
   for (const base of GATEWAY_MIRRORS) {
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
-      const res = await fetch(`${base}${path}`, {
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-      if (!res.ok) {
-        lastError = new Error(`HTTP ${res.status}`);
-        continue;
-      }
-      return await res.json();
+      return await fetchJsonWithTimeout(`${base}${path}`, 8000);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Network error');
     }
@@ -108,21 +156,80 @@ async function mirrorGet(path: string): Promise<any> {
 export async function searchGatewayMusic(query: string): Promise<Track[]> {
   const term = query.trim();
   if (!term) return [];
-
-  const json = await mirrorGet(
+  const json = await gatewayGet(
     `/search/songs?query=${encodeURIComponent(term)}&page=1&limit=24`
   );
-
   const results = json?.data?.results ?? json?.results ?? json?.data ?? [];
   if (!Array.isArray(results)) return [];
-
   return results
-    .map((item) => mapItemToTrack(item))
+    .map((item) => mapGatewayItem(item))
     .filter((t): t is Track => t !== null);
 }
 
-export async function resolveGatewayStreamUrl(trackId: string): Promise<string> {
-  const json = await mirrorGet(`/songs/${encodeURIComponent(trackId)}`);
+export async function searchGlobalResolver(query: string): Promise<Track[]> {
+  const term = query.trim();
+  if (!term) return [];
+  const json = await fetchJsonWithTimeout(
+    `${GLOBAL_RESOLVER_BASE}/global/search/?term=${encodeURIComponent(term)}&limit=24`,
+    12000
+  );
+  const items = json?.tracks ?? json?.items ?? json?.results ?? [];
+  if (!Array.isArray(items)) return [];
+  return items
+    .map((item) => mapGlobalItem(item))
+    .filter((t): t is Track => t !== null);
+}
+
+export async function searchAllSources(query: string): Promise<Track[]> {
+  const term = query.trim();
+  if (!term) return [];
+
+  const [globalRes, gatewayRes] = await Promise.allSettled([
+    searchGlobalResolver(term),
+    searchGatewayMusic(term),
+  ]);
+
+  const combined: Track[] = [];
+  const globalTracks = globalRes.status === 'fulfilled' ? globalRes.value : [];
+  const gatewayTracks = gatewayRes.status === 'fulfilled' ? gatewayRes.value : [];
+
+  // Interleave results so both sources appear near the top
+  const maxLen = Math.max(globalTracks.length, gatewayTracks.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < globalTracks.length) combined.push(globalTracks[i]);
+    if (i < gatewayTracks.length) combined.push(gatewayTracks[i]);
+  }
+
+  if (
+    combined.length === 0 &&
+    globalRes.status === 'rejected' &&
+    gatewayRes.status === 'rejected'
+  ) {
+    throw new Error('Both music sources are currently unavailable.');
+  }
+
+  return combined;
+}
+
+export async function resolveStreamUrl(track: Track): Promise<string> {
+  const isGlobal =
+    track.sourceModuleId === GLOBAL_RESOLVER_MODULE_ID ||
+    track.id.startsWith('gl:');
+  const rawId = track.id.replace(/^(gw:|gl:)/, '');
+
+  if (isGlobal) {
+    const json = await fetchJsonWithTimeout(
+      `${GLOBAL_RESOLVER_BASE}/global/track/?id=${encodeURIComponent(rawId)}&qualities=${encodeURIComponent(GLOBAL_QUALITIES)}`,
+      15000
+    );
+    const url = json?.streamUrl;
+    if (typeof url === 'string' && /^https:\/\//i.test(url)) {
+      return url;
+    }
+    throw new Error('No playable stream returned by Global Resolver.');
+  }
+
+  const json = await gatewayGet(`/songs/${encodeURIComponent(rawId)}`);
   const data = json?.data;
   const song = Array.isArray(data) ? data[0] : data;
   const url = pickDownloadUrl(song?.downloadUrl);
@@ -130,4 +237,10 @@ export async function resolveGatewayStreamUrl(trackId: string): Promise<string> 
     throw new Error('No playable HTTPS audio stream found for this track.');
   }
   return url;
+}
+
+export function sourceLabel(moduleId?: string): string {
+  if (moduleId === GLOBAL_RESOLVER_MODULE_ID) return 'GLOBAL';
+  if (moduleId === GATEWAY_MODULE_ID) return 'GATEWAY';
+  return '';
 }

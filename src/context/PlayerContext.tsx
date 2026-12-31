@@ -21,7 +21,7 @@ import {
   DEFAULT_CONNECTOR_REPO,
   fetchConnectorCatalogue,
 } from '../services/githubConnector';
-import { resolveGatewayStreamUrl } from '../services/musicGateway';
+import { resolveStreamUrl } from '../services/musicGateway';
 
 const STORAGE_KEYS = {
   repoUrl: '@zero/repoUrl',
@@ -208,7 +208,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       let streamUrl = track.streamUrl;
       if (!streamUrl) {
         try {
-          streamUrl = await resolveGatewayStreamUrl(track.id);
+          streamUrl = await resolveStreamUrl(track);
           const resolvedTrack: Track = { ...track, streamUrl };
           setCurrentTrack(resolvedTrack);
           setQueue((prev) =>
