@@ -25,9 +25,6 @@ import {
 } from './src/services/musicGateway';
 
 function ZeroShell() {
-
-const [sourceFilter, setSourceFilter] = useState<'all' | 'gateway'>('gateway');
-
   const {
     repoUrl,
     catalogue,
