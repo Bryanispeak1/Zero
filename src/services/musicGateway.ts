@@ -13,6 +13,14 @@ const GATEWAY_MIRRORS = [
 const GLOBAL_RESOLVER_BASE =
   'https://stop-using-my-instance.anothermoumen4.workers.dev';
 const GLOBAL_QUALITIES = 'FLAC_HIRES,FLAC,AACLC';
+const HTTPS_URL_RE = /^https:\/\//i;
+
+declare const __DEV__: boolean | undefined;
+const isDev = typeof __DEV__ !== 'undefined' ? __DEV__ : false;
+
+function isHttpsUrl(value: unknown): value is string {
+  return typeof value === 'string' && HTTPS_URL_RE.test(value.trim());
+}
 
 function decodeHtml(text: string): string {
   return text
@@ -24,11 +32,11 @@ function decodeHtml(text: string): string {
 }
 
 function pickImageUrl(image: unknown): string | undefined {
-  if (typeof image === 'string' && /^https:\/\//i.test(image)) return image;
+  if (isHttpsUrl(image)) return image.trim();
   if (Array.isArray(image) && image.length > 0) {
     const last = image[image.length - 1] as { url?: string } | string;
     const url = typeof last === 'string' ? last : last?.url;
-    if (typeof url === 'string' && /^https:\/\//i.test(url)) return url;
+    if (isHttpsUrl(url)) return url.trim();
   }
   return undefined;
 }
@@ -39,7 +47,7 @@ function pickDownloadUrl(downloadUrl: unknown): string {
   let fallback = '';
   for (const entry of downloadUrl as Array<{ quality?: string; url?: string }>) {
     const url = entry?.url ? String(entry.url).trim() : '';
-    if (!/^https:\/\//i.test(url)) continue;
+    if (!isHttpsUrl(url)) continue;
     if (String(entry.quality || '').includes('320')) {
       stream320 = url;
     }
@@ -148,6 +156,9 @@ async function gatewayGet(path: string): Promise<any> {
       return await fetchJsonWithTimeout(`${base}${path}`, 8000);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Network error');
+      if (isDev) {
+        console.warn('[musicGateway] mirror failed:', base, path, lastError.message);
+      }
     }
   }
   throw lastError || new Error('All music gateway mirrors are unavailable.');
@@ -213,13 +224,16 @@ export async function searchAllSources(query: string): Promise<Track[]> {
 
 function cleanQueryPart(value: string): string {
   return value
-    .replace(/\s*[\(\[]\s*(feat\.?|ft\.?|with|prod\.?|official|audio|video|explicit|remaster(ed)?).*?[\)\]]/gi, '')
+    .replace(
+      /\s*[\(\[]\s*(feat\.?|ft\.?|with|prod\.?|official|audio|video|explicit|remaster(ed)?).*?[\)\]]/gi,
+      ''
+    )
     .replace(/\s*-\s*(single|ep|deluxe|bonus).*$/gi, '')
     .trim();
 }
 
 async function resolveGatewayTrackUrl(track: Track): Promise<string | null> {
-  if (track.streamUrl) return track.streamUrl;
+  if (isHttpsUrl(track.streamUrl)) return track.streamUrl.trim();
   const rawId = track.id.replace(/^gw:/, '');
   const json = await gatewayGet(`/songs/${encodeURIComponent(rawId)}`);
   const data = json?.data;
@@ -227,29 +241,58 @@ async function resolveGatewayTrackUrl(track: Track): Promise<string | null> {
   return pickDownloadUrl(song?.downloadUrl) || null;
 }
 
+function scoreCandidate(candidate: Track, wantedTitle: string, wantedArtist: string): number {
+  const candTitle = cleanQueryPart(candidate.title).toLowerCase();
+  const candArtist = candidate.artist.toLowerCase();
+  let score = 0;
+  if (wantedTitle && candTitle === wantedTitle) score += 3;
+  else if (wantedTitle && candTitle.includes(wantedTitle)) score += 1;
+  if (wantedArtist && candArtist.includes(wantedArtist)) score += 2;
+  return score;
+}
+
 async function fallbackToGateway(track: Track): Promise<string | null> {
   const cleanTitle = cleanQueryPart(track.title);
-  const primaryArtist = cleanQueryPart(track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0] || '');
-  const queries = [
-    `${cleanTitle} ${primaryArtist}`.trim(),
-    cleanTitle,
-  ].filter(Boolean);
+  const primaryArtist = cleanQueryPart(
+    track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0] || ''
+  );
+  const queries = Array.from(
+    new Set([`${cleanTitle} ${primaryArtist}`.trim(), cleanTitle].filter(Boolean))
+  );
 
   const wantedTitle = cleanTitle.toLowerCase();
+  const wantedArtist = primaryArtist.toLowerCase();
+  const triedIds = new Set<string>();
 
   for (const query of queries) {
     try {
       const candidates = await searchGatewayMusic(query);
       if (candidates.length === 0) continue;
 
-      const exact =
-        candidates.find((c) => cleanQueryPart(c.title).toLowerCase() === wantedTitle) ||
-        candidates[0];
+      const ranked = [...candidates]
+        .sort(
+          (a, b) =>
+            scoreCandidate(b, wantedTitle, wantedArtist) -
+            scoreCandidate(a, wantedTitle, wantedArtist)
+        )
+        .slice(0, 4);
 
-      const url = await resolveGatewayTrackUrl(exact);
-      if (url) return url;
-    } catch {
-      // Try next query
+      for (const candidate of ranked) {
+        if (triedIds.has(candidate.id)) continue;
+        triedIds.add(candidate.id);
+        try {
+          const url = await resolveGatewayTrackUrl(candidate);
+          if (url) return url;
+        } catch (err) {
+          if (isDev) {
+            console.warn('[musicGateway] candidate resolve failed:', candidate.id, err);
+          }
+        }
+      }
+    } catch (err) {
+      if (isDev) {
+        console.warn('[musicGateway] fallback search failed:', query, err);
+      }
     }
   }
   return null;
@@ -268,11 +311,16 @@ export async function resolveStreamUrl(track: Track): Promise<string> {
         15000
       );
       const url = json?.streamUrl;
-      if (typeof url === 'string' && /^https:\/\//i.test(url)) {
-        return url;
+      if (isHttpsUrl(url)) {
+        return url.trim();
       }
-    } catch {
-      // Fall through to Gateway fallback below
+      if (isDev) {
+        console.warn('[musicGateway] Global Resolver returned no streamUrl:', rawId, json);
+      }
+    } catch (err) {
+      if (isDev) {
+        console.warn('[musicGateway] Global Resolver request failed:', rawId, err);
+      }
     }
 
     const fallbackUrl = await fallbackToGateway(track);
