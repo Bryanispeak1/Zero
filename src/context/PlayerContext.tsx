@@ -3,10 +3,13 @@ import React, {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from 'react';
-import { Audio, AVPlaybackStatus } from 'expo-av';
+import {
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from 'expo-audio';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ConnectorCatalogue,
@@ -63,7 +66,8 @@ interface PlayerContextValue {
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
-  const soundRef = useRef<Audio.Sound | null>(null);
+  const player = useAudioPlayer(null);
+  const status = useAudioPlayerStatus(player);
 
   const [repoUrl, setRepoUrl] = useState(DEFAULT_CONNECTOR_REPO);
   const [catalogue, setCatalogue] = useState<ConnectorCatalogue | null>(null);
@@ -75,45 +79,54 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [likedIds, setLikedIds] = useState<string[]>([]);
 
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isBuffering, setIsBuffering] = useState(false);
-  const [positionMs, setPositionMs] = useState(0);
-  const [durationMs, setDurationMs] = useState(0);
   const [shuffle, setShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [playbackError, setPlaybackError] = useState<string | null>(null);
 
-  const loadCatalogue = useCallback(async (url?: string) => {
-    const targetUrl = (url ?? repoUrl).trim() || DEFAULT_CONNECTOR_REPO;
-    setIsLoadingCatalogue(true);
-    setCatalogueError(null);
-    try {
-      const data = await fetchConnectorCatalogue(targetUrl);
-      setRepoUrl(data.sourceUrl);
-      setCatalogue(data);
-      await AsyncStorage.setItem(STORAGE_KEYS.repoUrl, data.sourceUrl);
-      setActiveModuleId((prev) => {
-        const allMods = [...data.modules, ...data.disabledModules];
-        if (prev && allMods.some((m) => m.moduleId === prev)) return prev;
-        return data.modules[0]?.moduleId ?? null;
-      });
-    } catch (err) {
-      setCatalogueError(
-        err instanceof Error ? err.message : 'Unable to load connector catalogue.'
-      );
-    } finally {
-      setIsLoadingCatalogue(false);
-    }
-  }, [repoUrl]);
+  const isPlaying = status?.playing ?? false;
+  const isBuffering = status?.isBuffering ?? false;
+  const positionMs = Math.round((status?.currentTime ?? 0) * 1000);
+  const durationMs =
+    status?.duration && status.duration > 0
+      ? Math.round(status.duration * 1000)
+      : (currentTrack?.durationMs ?? 0);
+
+  const loadCatalogue = useCallback(
+    async (url?: string) => {
+      const targetUrl = (url ?? repoUrl).trim() || DEFAULT_CONNECTOR_REPO;
+      setIsLoadingCatalogue(true);
+      setCatalogueError(null);
+      try {
+        const data = await fetchConnectorCatalogue(targetUrl);
+        setRepoUrl(data.sourceUrl);
+        setCatalogue(data);
+        await AsyncStorage.setItem(STORAGE_KEYS.repoUrl, data.sourceUrl);
+        setActiveModuleId((prev) => {
+          const allMods = [...data.modules, ...data.disabledModules];
+          if (prev && allMods.some((m) => m.moduleId === prev)) return prev;
+          return data.modules[0]?.moduleId ?? null;
+        });
+      } catch (err) {
+        setCatalogueError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load connector catalogue.'
+        );
+      } finally {
+        setIsLoadingCatalogue(false);
+      }
+    },
+    [repoUrl]
+  );
 
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        await Audio.setAudioModeAsync({
-          playsInSilentModeIOS: true,
-          staysActiveInBackground: true,
-          shouldDuckAndroid: true,
+        await setAudioModeAsync({
+          playsInSilentMode: true,
+          shouldPlayInBackground: true,
+          interruptionMode: 'duckOthers',
         });
       } catch {
         // Ignore on web or unsupported environments
@@ -139,9 +152,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       mounted = false;
-      if (soundRef.current) {
-        soundRef.current.unloadAsync().catch(() => {});
-      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -163,22 +173,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const onPlaybackStatusUpdate = useCallback((status: AVPlaybackStatus) => {
-    if (!status.isLoaded) {
-      if (status.error) {
-        setPlaybackError(status.error);
-        setIsPlaying(false);
-      }
-      return;
-    }
-    setIsPlaying(status.isPlaying);
-    setIsBuffering(status.isBuffering);
-    setPositionMs(status.positionMillis);
-    if (status.durationMillis) {
-      setDurationMs(status.durationMillis);
-    }
-  }, []);
-
   const playTrack = useCallback(
     async (track: Track, nextQueue?: Track[]) => {
       setPlaybackError(null);
@@ -191,15 +185,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      if (soundRef.current) {
-        await soundRef.current.unloadAsync().catch(() => {});
-        soundRef.current = null;
-      }
-
       if (!track.streamUrl) {
-        setIsPlaying(false);
-        setPositionMs(0);
-        setDurationMs(track.durationMs || 0);
+        try {
+          player.pause();
+        } catch {
+          // ignore
+        }
         setPlaybackError(
           'No audio stream URL resolved yet. Connect a module runtime to stream this track.'
         );
@@ -207,47 +198,43 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        setIsBuffering(true);
-        const { sound } = await Audio.Sound.createAsync(
-          { uri: track.streamUrl },
-          { shouldPlay: true },
-          onPlaybackStatusUpdate
-        );
-        soundRef.current = sound;
+        player.replace({ uri: track.streamUrl });
+        player.play();
       } catch (err) {
-        setIsBuffering(false);
-        setIsPlaying(false);
         setPlaybackError(
           err instanceof Error ? err.message : 'Unable to start audio playback.'
         );
       }
     },
-    [onPlaybackStatusUpdate]
+    [player]
   );
 
   const togglePlayPause = useCallback(async () => {
-    if (!soundRef.current) {
-      if (currentTrack?.streamUrl) {
-        await playTrack(currentTrack);
+    if (!currentTrack?.streamUrl) return;
+    try {
+      if (isPlaying) {
+        player.pause();
+      } else {
+        player.play();
       }
-      return;
+    } catch (err) {
+      setPlaybackError(
+        err instanceof Error ? err.message : 'Playback control error.'
+      );
     }
-    const status = await soundRef.current.getStatusAsync();
-    if (!status.isLoaded) return;
-    if (status.isPlaying) {
-      await soundRef.current.pauseAsync();
-    } else {
-      await soundRef.current.playAsync();
-    }
-  }, [currentTrack, playTrack]);
+  }, [currentTrack, isPlaying, player]);
 
-  const seekTo = useCallback(async (ms: number) => {
-    const clamped = Math.max(0, Math.min(ms, durationMs || ms));
-    setPositionMs(clamped);
-    if (soundRef.current) {
-      await soundRef.current.setPositionAsync(clamped).catch(() => {});
-    }
-  }, [durationMs]);
+  const seekTo = useCallback(
+    async (ms: number) => {
+      const clampedMs = Math.max(0, Math.min(ms, durationMs || ms));
+      try {
+        await player.seekTo(clampedMs / 1000);
+      } catch {
+        // ignore
+      }
+    },
+    [durationMs, player]
+  );
 
   const playNext = useCallback(async () => {
     if (queue.length === 0) return;
