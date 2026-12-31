@@ -233,7 +233,9 @@ function cleanQueryPart(value: string): string {
 }
 
 async function resolveGatewayTrackUrl(track: Track): Promise<string | null> {
-  if (isHttpsUrl(track.streamUrl)) return track.streamUrl.trim();
+  if (typeof track.streamUrl === 'string' && /^https:\/\//i.test(track.streamUrl.trim())) {
+    return track.streamUrl.trim();
+  }
   const rawId = track.id.replace(/^gw:/, '');
   const json = await gatewayGet(`/songs/${encodeURIComponent(rawId)}`);
   const data = json?.data;
