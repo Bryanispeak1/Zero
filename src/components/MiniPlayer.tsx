@@ -82,51 +82,8 @@ export function MiniPlayer({ onOpen }: Props) {
       </Pressable>
     </View>
   );
+}
 
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: theme.surfaceElevated,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.borderStrong,
-  },
-  progressTrack: {
-    height: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    width: '100%',
-  },
-  progressFill: {
-    height: 2,
-    backgroundColor: theme.accentBright,
-  },
-  content: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 12,
-  },
-  artwork: {
-    width: 44,
-    height: 44,
-    borderRadius: theme.radiusSm,
-    backgroundColor: theme.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  info: {
-    flex: 1,
-  },
-  title: {
-    color: theme.text,
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: -0.1,
-  },
-  artist: {
-    color: theme.textMuted,
-    fontSize: 12,
-    marginTop: 2,
-  },
 const styles = StyleSheet.create({
   floatingWrap: {
     position: 'relative',
@@ -154,19 +111,19 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: 2,
-    backgroundColor: theme.accent,
+    backgroundColor: theme.accentBright,
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     gap: 12,
   },
   artwork: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: theme.radiusSm,
     backgroundColor: theme.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -178,16 +135,17 @@ const styles = StyleSheet.create({
     color: theme.text,
     fontSize: 14,
     fontWeight: '700',
+    letterSpacing: -0.1,
   },
   artist: {
     color: theme.textMuted,
     fontSize: 12,
-    marginTop: 1,
+    marginTop: 2,
   },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   iconBtn: {
     padding: 6,
