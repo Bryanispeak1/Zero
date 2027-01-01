@@ -85,17 +85,17 @@ export function MiniPlayer({ onOpen }: Props) {
 const styles = StyleSheet.create({
   container: {
     backgroundColor: theme.surfaceElevated,
-    borderTopWidth: 1,
-    borderTopColor: theme.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.borderStrong,
   },
   progressTrack: {
     height: 2,
-    backgroundColor: theme.border,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     width: '100%',
   },
   progressFill: {
     height: 2,
-    backgroundColor: theme.accent,
+    backgroundColor: theme.accentBright,
   },
   content: {
     flexDirection: 'row',
@@ -105,12 +105,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   artwork: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: theme.radiusSm,
     backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -120,7 +118,8 @@ const styles = StyleSheet.create({
   title: {
     color: theme.text,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
+    letterSpacing: -0.1,
   },
   artist: {
     color: theme.textMuted,
@@ -130,9 +129,9 @@ const styles = StyleSheet.create({
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   iconBtn: {
-    padding: 6,
+    padding: 8,
   },
 });
