@@ -817,40 +817,42 @@ const renderSearch = () => (
         <MiniPlayer onOpen={() => setPlayerOpen(true)} />
 
         {/* Bottom Navigation */}
-        <View style={styles.tabBar}>
-          {(
-            [
-              { id: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
-              { id: 'search', label: 'Search', icon: 'search-outline', activeIcon: 'search' },
-              { id: 'library', label: 'Library', icon: 'library-outline', activeIcon: 'library' },
-              { id: 'sources', label: 'Sources', icon: 'git-branch-outline', activeIcon: 'git-branch' },
-            ] as const
-          ).map((item) => {
-            const active = tab === item.id;
-            return (
-              <Pressable
-                key={item.id}
-                style={styles.tabItem}
-                onPress={() => setTab(item.id)}
-              >
-                <Ionicons
-                  name={active ? item.activeIcon : item.icon}
-                  size={22}
-                  color={active ? theme.accent : theme.textSubtle}
-                />
-                <Text
-                  style={[
-                    styles.tabLabel,
-                    active && styles.tabLabelActive,
-                  ]}
+        <View style={styles.tabBarWrap} pointerEvents="box-none">
+          <View style={styles.tabBar}>
+            {(
+              [
+                { id: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
+                { id: 'search', label: 'Search', icon: 'search-outline', activeIcon: 'search' },
+                { id: 'library', label: 'Library', icon: 'library-outline', activeIcon: 'library' },
+                { id: 'sources', label: 'Sources', icon: 'git-branch-outline', activeIcon: 'git-branch' },
+              ] as const
+            ).map((item) => {
+              const active = tab === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  style={[styles.tabItem, active && styles.tabItemActive]}
+                  onPress={() => setTab(item.id)}
                 >
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Ionicons
+                    name={active ? item.activeIcon : item.icon}
+                    size={20}
+                    color={active ? theme.accentBright : theme.textSubtle}
+                  />
+                  <Text
+                    style={[
+                      styles.tabLabel,
+                      active && styles.tabLabelActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-      </View>
 
       <NowPlayingModal
         visible={playerOpen}
@@ -1262,18 +1264,40 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
+    tabBarWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 2,
+    paddingBottom: 10,
+    backgroundColor: 'transparent',
+  },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: theme.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.border,
-    paddingTop: 10,
-    paddingBottom: 12,
+    alignItems: 'center',
+    backgroundColor: 'rgba(18, 18, 22, 0.96)',
+    borderWidth: 1,
+    borderColor: theme.borderStrong,
+    borderRadius: 24,
+    padding: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
+    elevation: 12,
   },
   tabItem: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 19,
+  },
+  tabItemActive: {
+    backgroundColor: theme.accentSoft,
+    borderWidth: 1,
+    borderColor: theme.accentBorder,
   },
   tabLabel: {
     color: theme.textSubtle,
@@ -1281,7 +1305,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   tabLabelActive: {
-    color: theme.accentBright,
+    color: theme.text,
+    fontWeight: '700',
   },
   playlistCard: {
     backgroundColor: theme.surface,
