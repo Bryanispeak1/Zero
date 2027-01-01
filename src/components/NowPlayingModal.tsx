@@ -234,16 +234,43 @@ export function NowPlayingModal({ visible, onClose }: Props) {
             </View>
           )}
 
-          {playbackError && (
-            <View style={styles.errorBox}>
+             {playbackError && (
+        <View style={styles.errorBox}>
+          <Ionicons
+            name="information-circle-outline"
+            size={16}
+            color={theme.amber}
+          />
+          <Text style={styles.errorText}>{playbackError}</Text>
+          <Pressable
+            onPress={playNext}
+            hitSlop={8}
+            style={styles.nextErrorBtn}
+          >
+            <Text style={styles.nextErrorBtnText}>Next Track</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {/* Artwork */}
+      <View style={styles.artworkWrap}>
+        <View style={styles.artworkShadow}>
+          {currentTrack?.artworkUrl ? (
+            <Image
+              source={{ uri: currentTrack.artworkUrl }}
+              style={styles.artwork}
+            />
+          ) : (
+            <View style={styles.artwork}>
               <Ionicons
-                name="information-circle-outline"
-                size={16}
-                color={theme.amber}
+                name="musical-notes"
+                size={72}
+                color={theme.accent}
               />
-              <Text style={styles.errorText}>{playbackError}</Text>
             </View>
           )}
+        </View>
+      </View>
 
           {/* Seek Bar */}
           <View style={styles.seekSection}>
@@ -513,5 +540,55 @@ const styles = StyleSheet.create({
     backgroundColor: theme.accent,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  artworkWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 20,
+  },
+  artworkShadow: {
+    borderRadius: 24,
+    backgroundColor: '#121216',
+    shadowColor: '#E50914',
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.28,
+    shadowRadius: 28,
+    elevation: 16,
+  },
+  artwork: {
+    width: 280,
+    height: 280,
+    borderRadius: 24,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.28)',
+    marginBottom: 14,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  nextErrorBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.55)',
+  },
+  nextErrorBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });
