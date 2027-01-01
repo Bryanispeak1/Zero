@@ -96,25 +96,7 @@ export function NowPlayingModal({ visible, onClose }: Props) {
             </View>
             <View style={styles.headerBtn} />
           </View>
-
-          {/* Artwork */}
-          <View style={styles.artworkWrap}>
-            {currentTrack?.artworkUrl ? (
-              <Image
-                source={{ uri: currentTrack.artworkUrl }}
-                style={styles.artwork}
-              />
-            ) : (
-              <View style={styles.artwork}>
-                <Ionicons
-                  name="musical-notes"
-                  size={72}
-                  color={theme.accent}
-                />
-              </View>
-            )}
-          </View>
-
+ 
           {/* Track Meta + Quick Actions */}
           <View style={styles.metaRow}>
             <View style={styles.metaText}>
