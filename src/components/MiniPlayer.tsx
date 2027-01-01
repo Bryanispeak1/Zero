@@ -191,5 +191,6 @@ const styles = StyleSheet.create({
   },
   iconBtn: {
     padding: 6,
+    marginTop: 2,
   },
 });
